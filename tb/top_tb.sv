@@ -1,3 +1,5 @@
+// Code your testbench here
+// or browse Examples
 `timescale 1ns / 1ps
 
 module top_tb();
@@ -16,6 +18,8 @@ module top_tb();
     end
 
     initial begin
+      	$dumpfile("dump.vcd");
+		$dumpvars(0, top_tb);
         // Initialize signals
         //add
         clk = 0;
@@ -24,8 +28,11 @@ module top_tb();
 
         // Reset the system
         #10 reset = 1;
-       
-
+        $writememh("reg_out.mem",    uut.rf.regFile,          0, 31);
+        $writememb("data_out.mem",   uut.dataMemDUT.dataFile, 0, 31);
+		
     end
+  
+  `include "check.sv"
 
 endmodule
