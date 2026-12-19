@@ -13,6 +13,9 @@ module control_unit(
     
     always_comb
         begin
+            // defaults (avoid latches / X for unmatched encodings)
+            PCSel=0; ImmSel=3'b000; BrUn=0; ASel=0; BSel=0; ALUSel=4'b0000;
+            MemRW=0; RegWEn=0; WBSel=3'b000;
             casex(inst)
                 9'bx01000000: //lw I-type
                     begin
@@ -365,119 +368,75 @@ module control_unit(
                     end
                 9'bx00011000: //beq B-type
                     begin
-                        if(BrEq==0) //not equal
-                            begin
-                                PCSel=0; //PCSel (+4)
-                                ASel=1; //PC data
-                                BSel=1; //immediate data
-                                ALUSel=4'b0000; //add
-                                ImmSel=3'b011; //S-type
-                                MemRW=0; //read
-                                RegWEn=0; //read enable for reg file
-                                BrUn=1'bx;
-                                WBSel=3'bx; 
-                            end
-                        else
-                            begin
-                                PCSel=1; //ALU
-                                ASel=1; //PC data
-                                BSel=1; //immediate data
-                                ALUSel=4'b0000; //add
-                                ImmSel=3'b011; //S-type
-                                MemRW=0; //read
-                                RegWEn=0; //read enable for reg file
-                                BrUn=1'bx;
-                                WBSel=3'bx; 
-                            end
-                       // BrEq=0; //not equal
-                        
+                        PCSel=BrEq; //taken -> ALU (PC+imm)
+                        ASel=1; //PC data
+                        BSel=1; //immediate data
+                        ALUSel=4'b0000; //add
+                        ImmSel=3'b011; //B-type
+                        MemRW=0;
+                        RegWEn=0;
+                        BrUn=1'b0;
+                        WBSel=3'b000;
                     end
                 9'bx00111000: //bne B-type
                     begin
-                        if(BrEq==0) //not equal
-                            begin
-                                PCSel=1; //ALU
-                                ASel=1; //PC data
-                                BSel=1; //immediate data
-                                ALUSel=4'b0000; //add
-                                ImmSel=3'b011; //B-type
-                                MemRW=0; //read
-                                RegWEn=0; //read enable for reg file
-                                BrUn=0; //signed check
-				                WBSel=3'bx; 
-                            end
-                        else
-                            begin
-                                PCSel=1; //PCSel (+4)
-                                ASel=1; //PC data
-                                BSel=1; //immediate data
-                                ALUSel=4'b0000; //add
-                                ImmSel=3'b011; //B-type
-                                MemRW=0; //read
-                                RegWEn=0; //read enable for reg file
-                                BrUn=0; //signed check
-				                WBSel=3'bx; 
-                            end
+                        PCSel=!BrEq; //taken -> ALU (PC+imm)
+                        ASel=1; //PC data
+                        BSel=1; //immediate data
+                        ALUSel=4'b0000; //add
+                        ImmSel=3'b011; //B-type
+                        MemRW=0;
+                        RegWEn=0;
+                        BrUn=1'b0;
+                        WBSel=3'b000;
                     end
                 9'bx10011000: //blt B-type
                     begin
-			if(BrLt==1)
-		                begin
-		                    PCSel=1; //ALU
-		                    ASel=1; //PC data
-		                    BSel=1; //immediate data
-		                    ALUSel=4'b0000; //add
-		                    ImmSel=3'b011; //B-type
-		                    MemRW=0; //read
-		                    RegWEn=0; //read enable for reg file
-		                    BrUn=1'bx; //signed check
-				            WBSel=3'bx; 
-		                end
+                        PCSel=BrLt; //taken -> ALU (PC+imm)
+                        ASel=1; //PC data
+                        BSel=1; //immediate data
+                        ALUSel=4'b0000; //add
+                        ImmSel=3'b011; //B-type
+                        MemRW=0;
+                        RegWEn=0;
+                        BrUn=1'b0;
+                        WBSel=3'b000;
                     end
                 9'bx10111000: //bge B-type
                     begin
-			if(BrLt==0)
-		                begin
-		                    PCSel=1; //ALU
-		                    ASel=1; //PC data
-		                    BSel=1; //immediate data
-		                    ALUSel=4'b0000; //add
-		                    ImmSel=3'b011; //B-type
-		                    MemRW=0; //read
-		                    RegWEn=0; //read enable for reg file
-		                    BrUn=1'bx; //signed check
-				WBSel=3'bx; 
-		                end
+                        PCSel=!BrLt; //taken -> ALU (PC+imm)
+                        ASel=1; //PC data
+                        BSel=1; //immediate data
+                        ALUSel=4'b0000; //add
+                        ImmSel=3'b011; //B-type
+                        MemRW=0;
+                        RegWEn=0;
+                        BrUn=1'b0;
+                        WBSel=3'b000;
                     end
                 9'bx11011000: //bltu B-type
                     begin
-			if(BrLt==1)
-			begin
-		                PCSel=1; //PCSel (+4)
-		                ASel=1; //PC data
-		                BSel=1; //immediate data
-		                ALUSel=4'b0000; //add
-		                ImmSel=3'b011; //B-type
-		                MemRW=0; //read
-		                RegWEn=0; //read enable for reg file
-		                BrUn=1; //unsigned check
-				        WBSel=3'bx; 
-			end
+                        PCSel=BrLt; //taken -> ALU (PC+imm)
+                        ASel=1; //PC data
+                        BSel=1; //immediate data
+                        ALUSel=4'b0000; //add
+                        ImmSel=3'b011; //B-type
+                        MemRW=0;
+                        RegWEn=0;
+                        BrUn=1'b1;
+                        WBSel=3'b000;
                     end
                 9'bx11111000: //bgeu B-type
                     begin
-			if(BrLt==1)
-			begin
-		                PCSel=1; //PCSel (+4)
-		                ASel=1; //PC data
-		                BSel=1; //immediate data
-		                ALUSel=4'b0000; //add
-		                ImmSel=3'b011; //B-type
-		                MemRW=0; //read
-		                RegWEn=0; //read enable for reg file
-		                BrUn=1; //unsigned check
-				        WBSel=3'bx; 
-			end
+                        PCSel=!BrLt; //taken -> ALU (PC+imm)
+                        ASel=1; //PC data
+                        BSel=1; //immediate data
+                        ALUSel=4'b0000; //add
+                        ImmSel=3'b011; //B-type
+                        MemRW=0;
+                        RegWEn=0;
+                        BrUn=1'b1;
+                        WBSel=3'b000;
                     end
                 9'bxxxx11011: //jal J-type
                     begin
@@ -491,10 +450,10 @@ module control_unit(
                         WBSel=3'b010; //PC+4
 				        BrUn=1'bx;
                     end
-                9'bx00010011: //jalr I-type
+                9'bx00011001: //jalr I-type
                     begin
                         PCSel=1; //ALU
-                        ASel=1; //PC data
+                        ASel=0; //rs1
                         BSel=1; //immediate data
                         ALUSel=4'b0000; //add
                         ImmSel=3'b000; //I-type

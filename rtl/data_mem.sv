@@ -13,7 +13,7 @@ module data_mem(
     integer i;
     initial
     begin
-        $readmemb("data_m.mem", dataFile); 
+        $readmemb("data_m.mem", dataFile, 0, 31);
 //	for(i = 0; i < 1024;i++)
 //		dataFile[i] = 0;
     end
@@ -251,7 +251,7 @@ module data_mem(
                 end 
             3'b001: //sh
                 begin
-                     dataFile[addr]<=dataToOut; //concatenating 
+                     dataFile[addr>>2]<=dataToOut; //concatenating 
 //                    tempForLast<=addr&(-4); //go to original addr
 //                    tempBits<=addr&3; //get last two bits
 //                    tempForLast<=tempForLast>>2; //to match with memory addres i.e 0->0, 4->1, 8->2 so on
@@ -275,23 +275,23 @@ module data_mem(
                 end
             3'b000: //sb (signed)
                 begin
-//                dataFile[addr]<=dataToOut;
+//                dataFile[addr>>2]<=dataToOut;
                     case(tempBits)
                         2'b00: 
                             begin
-                                dataFile[addr]<=dataToOut; //concatenating 
+                                dataFile[addr>>2]<=dataToOut; //concatenating 
                             end
                         2'b01:
                             begin
-                                dataFile[addr]<=dataToOut; //concatenating 
+                                dataFile[addr>>2]<=dataToOut; //concatenating 
                             end
                         2'b10:
                             begin
-                                dataFile[addr]<=dataToOut; //concatenating
+                                dataFile[addr>>2]<=dataToOut; //concatenating
                             end
                         2'b11:
                             begin
-                                dataFile[addr]<=dataToOut; //concatenating
+                                dataFile[addr>>2]<=dataToOut; //concatenating
                             end
                         default:
                             dataFile[addr] <= dataFile[addr];

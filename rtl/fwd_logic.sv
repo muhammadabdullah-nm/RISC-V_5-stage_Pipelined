@@ -3,53 +3,28 @@
 module fwd_logic(
     input exMemRegWEn, memWBRegWEn,
     input [4:0] exMemRd, memWBRd, rs1, rs2,
+    input useA, useB,            // operand A / B really comes from a register (not PC / immediate)
     output logic [1:0] fwdA, fwdB
     );
-    
+
     always_comb
     begin
-//                if(memWBRd != 0 || exMemRd != 0  )
-//                    begin
-                        if(memWBRd==rs1 && memWBRegWEn==1 && memWBRd!=0)
-                        begin
-                            fwdA=2'b01; //forward memory value of rs1
-                            fwdB=2'b10; //forward simple value of rs2
-                        end
-                        else if(exMemRd==rs1 && exMemRegWEn==1 && exMemRd!=0)
-                        begin
-                            fwdA=2'b00; //forward execute value of rs1
-                            fwdB=2'b10; //forward simple value of rs2
-                        end
-                 else 
-                    begin
-                        fwdB=2'b10; //forward simple value of rs2
-                        fwdA=2'b10; //forward simple value of rs1
-                    end
-//                    end
-//               else 
-//            begin
-//                fwdB=2'b10; //forward simple value of rs2
-//                fwdA=2'b10; //forward simple value of rs1
-//            end
-//              if(exMemRd != 0 || memWBRd != 0  )
-//                    begin
-                       if(memWBRd==rs2 && memWBRegWEn==1 && memWBRd!=0)
-                        begin
-                            fwdA=2'b10; //forward simple value of rs2
-                            fwdB=2'b01; //forward memory value of rs1
-                        end
-                        else if(exMemRd==rs2 && exMemRegWEn==1 && exMemRd!=0)
-                        begin
-                            fwdA=2'b10; //forward simple value of rs2
-                            fwdB=2'b00; //forward execute value of rs1
-                        end
-//                    end
-//             end
-            else 
-                begin
-                    fwdB=2'b10; //forward simple value of rs2
-                    fwdA=2'b10; //forward simple value of rs1
-                end
-     end
-    
+        // default: no forwarding (use the value that came through the A/B select muxes)
+        fwdA = 2'b10;
+        fwdB = 2'b10;
+
+        // rs1: the newer result (EX/MEM) wins over the older one (MEM/WB)
+        if (useA && exMemRegWEn && exMemRd != 0 && exMemRd == rs1)
+            fwdA = 2'b00;
+        else if (useA && memWBRegWEn && memWBRd != 0 && memWBRd == rs1)
+            fwdA = 2'b01;
+
+        // rs2: same rule. For I-type / load / store address the rs2 field is part of the
+        // immediate, so useB is 0 there and nothing is forwarded over the immediate.
+        if (useB && exMemRegWEn && exMemRd != 0 && exMemRd == rs2)
+            fwdB = 2'b00;
+        else if (useB && memWBRegWEn && memWBRd != 0 && memWBRd == rs2)
+            fwdB = 2'b01;
+    end
+
 endmodule

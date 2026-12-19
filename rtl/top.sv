@@ -1,8 +1,27 @@
 `timescale 1ns / 1ps
 
+`include "pipe_reg.sv"
+`include "mux2x1.sv"
+`include "mux4x1.sv"
+`include "alu_logic.sv"
+`include "branchComp.sv"
+`include "imm_gen.sv"
+`include "control_unit.sv"
+`include "hazard_detection.sv"
+`include "fwd_logic.sv"
+`include "program_counter.sv"
+`include "inst_mem.sv"
+`include "reg_file.sv"
+`include "data_mem.sv"
+
 module top(
     input clk, reset
 );
+    logic [31:0] store_data_fwd, rs1_fwd; // declared early: used by the branch comparator
+    logic PCWrite, IFDWrite;
+    logic muxSel;
+    logic flush;      // taken branch / jump resolved in EX -> squash wrong-path instrs
+    logic PCSel_ex;
     logic RegWEn, BSel;
     logic MEMRW;
     logic [2:0] WBSel;
@@ -13,7 +32,7 @@ module top(
     logic [2:0] lastMuxSel;
     logic BrUn;
 
-    parameter IMEM_DEPTH = 32;
+    parameter IMEM_DEPTH = 4096;
     parameter REGF_WIDTH = 5;
     parameter ALU_WIDTH = 32;
     parameter PROG_VALUE = 32;
@@ -29,6 +48,12 @@ module top(
     logic [ALU_WIDTH-1:0] alu_out;
     
     logic reg_wEn_o_wb;
+
+    logic [31:0] instruction;
+    logic [31:0] reg_instruction_o;
+    logic [31:0] reg_instr_ex_o;
+    logic [31:0] reg_instr_mem_wb_o;
+
     
     //<--------------------------CONTROL UNIT---------------------------->
     
@@ -48,64 +73,64 @@ module top(
     
     logic [DATA_WIDTH-1:0] reg_type_of_intr_o;
 
-    pipe_reg #(.width_i(DATA_WIDTH), .width_o(DATA_WIDTH)) reg_type_of_instr(
-         .clk(clk), .reset(reset),
+    pipe_reg_en #(.width_i(DATA_WIDTH), .width_o(DATA_WIDTH)) reg_type_of_instr(
+         .clk(clk), .reset(reset), .en(IFDWrite),
         .reg_i(typeOfInstr),
         .reg_o(reg_type_of_intr_o)
         );
         
     logic reg_wEn_o;
 
-    pipe_reg #(.width_i(1), .width_o(1)) reg_wEn(
-         .clk(clk), .reset(reset),
-        .reg_i(RegWEn),
+    pipe_reg_en #(.width_i(1), .width_o(1)) reg_wEn(
+         .clk(clk), .reset(reset), .en(IFDWrite),
+        .reg_i(RegWEn & ~flush),
         .reg_o(reg_wEn_o)
         );
         
     logic reg_BrUn_o_dec;
 
-    pipe_reg #(.width_i(1), .width_o(1)) reg_BrUn(
-         .clk(clk), .reset(reset),
+    pipe_reg_en #(.width_i(1), .width_o(1)) reg_BrUn(
+         .clk(clk), .reset(reset), .en(IFDWrite),
         .reg_i(BrUn),
         .reg_o(reg_BrUn_o_dec)
         );
         
     logic reg_BSel_o_dec;
 
-    pipe_reg #(.width_i(1), .width_o(1)) reg_BSel(
-         .clk(clk), .reset(reset),
+    pipe_reg_en #(.width_i(1), .width_o(1)) reg_BSel(
+         .clk(clk), .reset(reset), .en(IFDWrite),
         .reg_i(BSel),
         .reg_o(reg_BSel_o_dec)
         );
         
     logic reg_ASel_o_dec;
 
-    pipe_reg #(.width_i(1), .width_o(1)) reg_ASel(
-         .clk(clk), .reset(reset),
+    pipe_reg_en #(.width_i(1), .width_o(1)) reg_ASel(
+         .clk(clk), .reset(reset), .en(IFDWrite),
         .reg_i(data1Mux),
         .reg_o(reg_ASel_o_dec)
         );
         
     logic [3:0] reg_ALUSel_o_dec;
 
-    pipe_reg #(.width_i(4), .width_o(4)) reg_ALU(
-         .clk(clk), .reset(reset),
+    pipe_reg_en #(.width_i(4), .width_o(4)) reg_ALU(
+         .clk(clk), .reset(reset), .en(IFDWrite),
         .reg_i(ALUSel),
         .reg_o(reg_ALUSel_o_dec)
         );
     
     logic reg_MemRW_o_dec;
 
-    pipe_reg #(.width_i(1), .width_o(1)) reg_MemRW(
-         .clk(clk), .reset(reset),
-        .reg_i(MEMRW),
+    pipe_reg_en #(.width_i(1), .width_o(1)) reg_MemRW(
+         .clk(clk), .reset(reset), .en(IFDWrite),
+        .reg_i(MEMRW & ~flush),
         .reg_o(reg_MemRW_o_dec)
         );
         
     logic [2:0] reg_WBSel_o_dec;
 
-    pipe_reg #(.width_i(3), .width_o(3)) reg_WBSel(
-         .clk(clk), .reset(reset),
+    pipe_reg_en #(.width_i(3), .width_o(3)) reg_WBSel(
+         .clk(clk), .reset(reset), .en(IFDWrite),
         .reg_i(lastMuxSel),
         .reg_o(reg_WBSel_o_dec)
         );
@@ -118,17 +143,16 @@ module top(
     logic [ALU_WIDTH-1:0] reg_alu_out_o;
     
     //<-----------------INSTRUCTION FETCH------------------->
-    logic PCWrite, IFDWrite;
-    logic muxSel;
     
     hazard_detection hazard_unit(
     .PCWrite(PCWrite), 
     .IFDWrite(IFDWrite),
     .muxSel(muxSel),
-    .IdExMemRead(reg_wEn_o),
+    .IdExMemRead(reg_instr_ex_o[6:0] == 7'b0000011),
     .rs1(reg_instruction_o[19:15]), 
     .rs2(reg_instruction_o[24:20]), 
-    .rd(reg_instr_ex_o[11:7])
+    .rd(reg_instr_ex_o[11:7]),
+    .idOpcode(reg_instruction_o[6:0])
     );
     
     logic reg_WEn_mux_out;
@@ -164,9 +188,9 @@ module top(
         
      
     mux2x1 muxPC(
-        .Bsel(PCMux),
+        .Bsel(PCSel_ex),
         .data2(prg_countAdd), 
-        .immGen(reg_alu_out_o),
+        .immGen(alu_out),   // branch/jump target computed in EX
         .outALU(PCOut)
     );
     
@@ -181,13 +205,12 @@ module top(
     //pipeline register for program counter
     logic [PROG_VALUE-1:0] reg_prg_count_dec;
 
-    pipe_reg #(.width_i(PROG_VALUE), .width_o(PROG_VALUE)) reg_prog_count(
-         .clk(clk), .reset(reset),
+    pipe_reg_en #(.width_i(PROG_VALUE), .width_o(PROG_VALUE)) reg_prog_count(
+         .clk(clk), .reset(reset), .en(IFDWrite),
         .reg_i(prg_count),
         .reg_o(reg_prg_count_dec)
         );
     
-    logic [31:0] instruction;
 
     inst_mem
     #(.IMEM_DEPTH(IMEM_DEPTH)) im 
@@ -196,11 +219,10 @@ module top(
      .dataR(instruction));
 //(.addr(prg_count - 32'h8000_0000), .dataR(instruction));
 
-    logic [32-1:0] reg_instruction_o;
 
-    pipe_reg #(.width_i(32), .width_o(32)) reg_instr(
-         .clk(clk), .reset(reset),
-        .reg_i(instruction),
+    pipe_reg_en #(.width_i(32), .width_o(32)) reg_instr(
+         .clk(clk), .reset(reset), .en(IFDWrite),
+        .reg_i(flush ? 32'h0000_0013 : instruction),
         .reg_o(reg_instruction_o)
         );
     
@@ -222,7 +244,7 @@ module top(
 
     pipe_reg #(.width_i(1), .width_o(1)) reg_wEn_dec(
          .clk(clk), .reset(reset),
-        .reg_i(reg_WEn_mux_out),
+        .reg_i(reg_WEn_mux_out & ~flush),
         .reg_o(reg_wEn_o_dec)
         );
         
@@ -290,11 +312,10 @@ module top(
         .reg_o(reg_prg_count_ex)
         );
     
-    logic [DATA_WIDTH-1:0] reg_instr_ex_o;
 
     pipe_reg #(.width_i(DATA_WIDTH), .width_o(DATA_WIDTH)) reg_instr_execute(
          .clk(clk), .reset(reset),
-        .reg_i(reg_instruction_o),
+        .reg_i((muxSel && !flush) ? reg_instruction_o : 32'h0000_0013), // stall -> NOP bubble
         .reg_o(reg_instr_ex_o)
         );
         
@@ -328,7 +349,7 @@ module top(
 
     pipe_reg #(.width_i(1), .width_o(1)) reg_MemRW_dec(
          .clk(clk), .reset(reset),
-        .reg_i(mem_WEn_mux_out),
+        .reg_i(mem_WEn_mux_out & ~flush),
         .reg_o(reg_MemRW_o_ex)
         );
     
@@ -351,8 +372,8 @@ module top(
 
 
     branchComp branchCompOk(
-    .A(reg_data1_o), 
-    .B(reg_data2_o),
+    .A(rs1_fwd), 
+    .B(store_data_fwd),
     .BrUn(reg_BrUn_o_ex),
     .Eq(Eq), 
     .Lt(Lt)
@@ -399,20 +420,64 @@ module top(
      logic [1:0] fwdA, fwdB;
     
     logic [DATA_WIDTH-1:0] reg_instr_mem_o;
-    logic [DATA_WIDTH-1:0] reg_instr_mem_wb_o;
     
     
     fwd_logic fwd_logic_unit(
-     .exMemRegWEn(reg_wEn_o_mem), 
-     .memWBRegWEn(reg_wEn_o_wb),
+     .exMemRegWEn(reg_wEn_o_ex), 
+     .memWBRegWEn(reg_wEn_o_mem),
      .exMemRd(reg_instr_mem_o[11:7]), 
      .memWBRd(reg_instr_mem_wb_o[11:7]), 
      .rs1(reg_instr_ex_o[19:15]), 
      .rs2(reg_instr_ex_o[24:20]), 
+     .useA(~reg_ASel_o_ex),
+     .useB(~reg_BSel_o_ex),
      .fwdA(fwdA), 
      .fwdB(fwdB)
     );
     
+    // store-data forwarding: the rs2 value written to memory must be forwarded too
+    // (for stores the B mux selects the immediate, so fwdB does not cover rs2)
+    logic [1:0] fwdS;
+    fwd_logic fwd_store_unit(
+     .exMemRegWEn(reg_wEn_o_ex), .memWBRegWEn(reg_wEn_o_mem),
+     .exMemRd(reg_instr_mem_o[11:7]), .memWBRd(reg_instr_mem_wb_o[11:7]),
+     .rs1(5'd0), .rs2(reg_instr_ex_o[24:20]),
+     .useA(1'b0), .useB(1'b1),
+     .fwdA(), .fwdB(fwdS)
+    );
+    mux4x1 muxFwdStore(
+        .sel({1'b0,fwdS}),
+        .in0(reg_alu_out_o), .in1(outMux4x1), .in2(reg_data2_o), .in3(in3),
+        .outMux4x1(store_data_fwd)
+    );
+
+    // rs1 forwarding for the branch comparator (independent of ASel)
+    logic [1:0] fwdR1;
+    fwd_logic fwd_rs1_unit(
+     .exMemRegWEn(reg_wEn_o_ex), .memWBRegWEn(reg_wEn_o_mem),
+     .exMemRd(reg_instr_mem_o[11:7]), .memWBRd(reg_instr_mem_wb_o[11:7]),
+     .rs1(reg_instr_ex_o[19:15]), .rs2(5'd0),
+     .useA(1'b1), .useB(1'b0),
+     .fwdA(fwdR1), .fwdB()
+    );
+    mux4x1 muxFwdRs1(
+        .sel({1'b0,fwdR1}),
+        .in0(reg_alu_out_o), .in1(outMux4x1), .in2(reg_data1_o), .in3(in3),
+        .outMux4x1(rs1_fwd)
+    );
+
+    // Branch / jump decision for the instruction that is really in EX
+    logic [2:0] ex_unused_imm, ex_unused_wb; logic [3:0] ex_unused_alu;
+    logic ex_unused_brun, ex_unused_asel, ex_unused_bsel, ex_unused_mem, ex_unused_regw;
+    control_unit controlUnitEX(
+        .inst({reg_instr_ex_o[30], reg_instr_ex_o[14:12], reg_instr_ex_o[6:2]}),
+        .BrEq(Eq), .BrLt(Lt),
+        .PCSel(PCSel_ex),
+        .ImmSel(ex_unused_imm), .BrUn(ex_unused_brun), .ASel(ex_unused_asel), .BSel(ex_unused_bsel),
+        .ALUSel(ex_unused_alu), .MemRW(ex_unused_mem), .RegWEn(ex_unused_regw), .WBSel(ex_unused_wb)
+    );
+    assign flush = PCSel_ex;
+
     logic [ALU_WIDTH-1:0] reg_alu_out_wb_o;
     logic [31:0] data1_to_alu_fwdA, data1_to_alu_fwdB;
     
@@ -457,7 +522,7 @@ module top(
 
     pipe_reg #(.width_i(DATA_WIDTH), .width_o(DATA_WIDTH)) reg_data2_mem(
          .clk(clk), .reset(reset),
-        .reg_i(reg_data2_o),
+        .reg_i(store_data_fwd),
         .reg_o(reg_data2_o_mem)
         );
         
@@ -479,11 +544,11 @@ module top(
       
     logic [2:0] reg_WBSel_o_mem;
 
-//    pipe_reg #(.width_i(3), .width_o(3)) reg_WBSel_ex(
-//         .clk(clk), .reset(reset),
-//        .reg_i(reg_WBSel_o_ex),
-//        .reg_o(reg_WBSel_o_mem)
-//        );
+    pipe_reg #(.width_i(3), .width_o(3)) reg_WBSel_ex(
+         .clk(clk), .reset(reset),
+        .reg_i(reg_WBSel_o_ex),
+        .reg_o(reg_WBSel_o_mem)
+        );
     
     //<-----------------MEMORY------------------->
    
@@ -564,7 +629,7 @@ module top(
     logic [32-1:0] mux_out2;
     
     mux4x1 muxlast(
-        .sel(reg_WBSel_o_ex),
+        .sel(reg_WBSel_o_wb),
         .in0(reg_data_mem_wb_o), 
         .in1(reg_alu_out_wb_o), 
         .in2(reg_prg_count_plus_four_wb_o), 

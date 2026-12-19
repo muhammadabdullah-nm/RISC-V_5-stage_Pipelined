@@ -16,7 +16,7 @@ input RegWEn
     integer i;
     initial
     begin
-        $readmemh("reg.mem", regFile); 
+        $readmemh("reg.mem", regFile, 0, 31);
 //	for(i = 0; i < 32;i++)
 //		regFile[i] = 0;
     end

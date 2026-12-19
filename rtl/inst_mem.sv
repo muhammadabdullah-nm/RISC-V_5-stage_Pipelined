@@ -12,17 +12,13 @@ output logic [31:0] dataR
     reg [32-1:0] instrFile [IMEM_DEPTH-1:0];
     initial
     begin
-        $readmemh("reg_im.mem", instrFile); 
+        $readmemh("reg_im.mem", instrFile, 0, IMEM_DEPTH-1);
     end
 
     always_comb
     begin 
-        if(IFDWrite)
-            begin
-                tempaddr={2'b00,addr[31:2]};
-                dataR=instrFile[tempaddr];
-            end
-        else  //stall
-            dataR=dataR;
+        // always fetch: PC is frozen on a stall and IF/ID holds via its own enable
+        tempaddr={2'b00,addr[31:2]};
+        dataR=instrFile[tempaddr];
     end
 endmodule
